@@ -108,7 +108,7 @@ required_task_keys=("data_path_list","data_shape","rel_eb_list","method_list")
 optional_task_keys=("cleanup_after_each_test","comparison_baseline","summary_csv","output_directory")
 path_task_keys=("data_path_list","summary_csv","output_directory")
 
-# 读取config，检查参数，相对路径接在项目根目录后面。返回的slurm是作业资源，config里没写时为None
+# 读取config，检查参数，相对路径接在项目根目录后面。返回ExperimentConfig：slurm是作业资源，没写时为None；tasks是task列表，没写时为空列表；install_dir是安装目录的绝对路径，没写时为项目根目录下的install
 def load_config(config_path):
     config=load_experiment_config(config_path,required_keys=required_task_keys,optional_keys=optional_task_keys,path_keys=path_task_keys,project_root=project_root)
     prepared=[]
