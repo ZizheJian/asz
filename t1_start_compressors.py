@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from third_party.csv_tools.py_codes.write_csv_item import write_csv_item
-from third_party.experiment_launcher.py_codes.experiment_launcher import cmake_build,cmake_build_and_install,cmake_install,job_command_from_argv,load_experiment_config,resolve_config_path,resolve_project_path,submit_slurm_job
+from third_party.experiment_launcher.py_codes.experiment_launcher import cmake_build,cmake_install,job_command_from_argv,load_experiment_config,resolve_config_path,resolve_project_path,submit_slurm_job
 from third_party.get_max_cpus.py_codes.get_max_cpus import get_max_cpus
 from third_party.run_command.run_command import run_command
 
@@ -255,11 +255,16 @@ def resolve_plan_path(path_template,data_path):
         raise ValueError(f"plan路径使用未知模板参数：{error.args[0]}") from error
     return resolve_task_path(path)
 
-# 用CMake配置、编译并安装一个baseline或依赖库，路径都相对于项目根目录。
+# 用CMake配置、编译并安装一个baseline或依赖库，三个路径都相对于项目根目录。
 # with_zstd为True时，cmake运行时PKG_CONFIG_PATH指向项目里编译的zstd，SZ3和QoZ通过pkg-config找到它
 def build_dependency(source_path,build_path,install_path,options,build_max_cpus,silent,with_zstd=False):
     environment=["cmake","-E","env",f"PKG_CONFIG_PATH={project_root/'install/common_zstd_install/lib/pkgconfig'}"] if with_zstd else []
-    cmake_build_and_install(lambda command:run_command([*environment,*command],silent),*(project_root/path for path in (source_path,build_path,install_path)),options,build_max_cpus)
+    run=lambda command:run_command([*environment,*command],silent)
+    source_path=project_root/source_path
+    build_path=project_root/build_path
+    install_path=project_root/install_path
+    cmake_build(run,source_path,build_path,install_path,options,build_max_cpus)
+    cmake_install(run,build_path,install_path)
 
 # 编译这一步：编译并安装用到的baseline（和SZ3、QoZ需要的zstd一起装在install/*_install下，运行时直接用那里的程序），再把ASZ编译到build，ASZ本身不安装。
 # build里配置的默认安装目录是install，所以直接运行cmake --install build时装到install
