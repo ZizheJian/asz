@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from third_party.csv_tools.py_codes.write_csv_item import write_csv_item
-from third_party.experiment_launcher.py_codes.experiment_launcher import cmake_build,cmake_build_and_install,cmake_install,job_command_from_argv,load_experiment_config,resolve_config_path,resolve_install_dir,resolve_project_path,submit_slurm_job
+from third_party.experiment_launcher.py_codes.experiment_launcher import cmake_build,cmake_build_and_install,cmake_install,job_command_from_argv,load_experiment_config,resolve_config_path,resolve_project_path,submit_slurm_job
 from third_party.get_max_cpus.py_codes.get_max_cpus import get_max_cpus
 from third_party.run_command.run_command import run_command
 
@@ -622,35 +622,28 @@ def write_comparison_summary(path,records,baseline_method):
     print(f"写入比较汇总：{path}",flush=True)
 
 def cli():
-    parser=argparse.ArgumentParser(description="默认依次编译、安装、运行configs目录中的ASZ及基线压缩器实验，每一步都可以单独关掉",allow_abbrev=False)
-    parser.add_argument("config",nargs="?",help="configs中的配置名称，或配置文件路径。加了--no-run时可以不给，这时只编译ASZ，并装到install")
+    parser=argparse.ArgumentParser(description="默认依次编译、安装ASZ及config用到的基线压缩器，再运行configs目录中的实验配置，编译和安装都可以单独关掉",allow_abbrev=False)
+    parser.add_argument("config",help="configs中的配置名称，或配置文件路径。ASZ装到config的install_dir，没写时装到install，然后运行config中的task。没有task的config只编译和安装ASZ，例如configs/install.json")
     parser.add_argument("--no-build",action="store_true",help="不编译。默认编译并安装config用到的baseline，再把ASZ编译到build")
     parser.add_argument("--no-install",action="store_true",help="不安装。默认把build里的ASZ装到config的install_dir，没写时装到install")
-    parser.add_argument("--no-run",action="store_true",help="不运行实验。默认用安装目录里的ASZ和install/*_install里的baseline运行config中的task")
     parser.add_argument("--submit",action="store_true",help="当前机器上什么都不做，把去掉--submit的同一条命令按config中slurm的资源提交成Slurm作业。日志写到results/slurm")
     parser.add_argument("--silent-build",action="store_true",help="隐藏成功的构建输出")
     parser.add_argument("--no-csv",action="store_true",help="不写入数据文件旁的CSV")
     arguments=parser.parse_args()
-    config=None
-    if arguments.config is not None:
-        config_path=resolve_config_path(arguments.config,config_directory)
-        config=load_config(config_path)
-    elif not arguments.no_run or arguments.submit:
-        parser.error("运行实验或提交作业时必须给config")
+    config_path=resolve_config_path(arguments.config,config_directory)
+    config=load_config(config_path)
     if arguments.submit:
         if config.slurm is None:
             parser.error(f"{config_path}里没有slurm，不能提交作业。需要提交时，在config顶层加上\"slurm\":{{...}}")
         # 隐藏的config（例如.final18_rd_small.json）去掉开头的点作为作业名，日志就不是隐藏文件
         submit_slurm_job(job_command_from_argv(),config.slurm,job_name=Path(config_path).stem.lstrip("."),output_path=slurm_log_path,account=slurm_account)
         return
-    install_dir=Path(resolve_install_dir(None,project_root) if config is None else config.install_dir)
-    compressors=[] if config is None else list(dict.fromkeys(method["compressor"] for task in config.tasks for method in task["method_list"]))
+    install_dir=Path(config.install_dir)
+    compressors=list(dict.fromkeys(method["compressor"] for task in config.tasks for method in task["method_list"]))
     if not arguments.no_build:
         build_project([compressor for compressor in compressors if compressor!="asz"],get_max_cpus(8),arguments.silent_build)
     if not arguments.no_install:
         install_project(install_dir,arguments.silent_build)
-    if arguments.no_run:
-        return
     asz_bin_directory=install_dir/"bin"
     if "asz" in compressors:
         for name in ("s1_compress","s1_decompress"):
