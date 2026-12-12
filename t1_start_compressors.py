@@ -105,7 +105,8 @@ def prepare_methods(method_list,task_id):
     return methods
 
 required_task_keys=("data_path_list","data_shape","rel_eb_list","method_list")
-# compressed_dir和decompressed_dir：存放压缩文件和解压文件的文件夹，没写时都是数据文件所在的文件夹。
+# compressed_dir和decompressed_dir：存放压缩文件和解压文件的文件夹。
+#   compressed_dir没写时是数据文件所在的文件夹，decompressed_dir没写时和compressed_dir相同。
 #   每个输入、每个方法的压缩文件是<compressed_dir>/<数据文件名>.<方法名>，解压文件是<decompressed_dir>/<数据文件名>.<方法名>.bin。
 #   同时处理同一个数据文件的几个作业各用一个文件夹，文件才不会互相覆盖
 optional_task_keys=("cleanup_after_each_test","comparison_baseline","summary_csv","compressed_dir","decompressed_dir","csv_dir")
@@ -391,7 +392,7 @@ def calculate_float32_range(path):
 def codec_output_paths(task,method_name):
     data_path=task["data_path"]
     compressed_dir=task.get("compressed_dir") or data_path.parent
-    decompressed_dir=task.get("decompressed_dir") or data_path.parent
+    decompressed_dir=task.get("decompressed_dir") or compressed_dir
     return compressed_dir/f"{data_path.name}.{method_name}",decompressed_dir/f"{data_path.name}.{method_name}.bin"
 
 def run_asz(task,rel_eb,predictors,method,asz_bin_directory,plan_predictor_family=None):

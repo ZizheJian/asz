@@ -25,10 +25,10 @@ Optional task fields are:
 - `comparison_baseline`: method name used to calculate `CR_DROP_PERCENT`.
 - `summary_csv`: project-relative or absolute summary path. It must appear together with `comparison_baseline`.
 - `compressed_dir`: project-relative or absolute directory for the compressed streams, each named `<input file name>.<method name>`. The default is the directory of the input.
-- `decompressed_dir`: project-relative or absolute directory for the reconstructions, each named `<input file name>.<method name>.bin`. The default is the directory of the input.
+- `decompressed_dir`: project-relative or absolute directory for the reconstructions, each named `<input file name>.<method name>.bin`. The default is `compressed_dir`.
 - `csv_dir`: project-relative or absolute directory for the per-input CSV files, each named `<input file name>.csv`. The default is the directory of the input.
 
-When several jobs process the same input at the same time, give each job its own `compressed_dir` and `decompressed_dir`, so that their files do not overwrite each other. When a task gives `compressed_dir`, `decompressed_dir`, or `csv_dir`, the input file names in `data_path_list` must be distinct, because the files of all inputs are placed in the same directory.
+When several jobs process the same input at the same time, give each job its own `compressed_dir`, so that their files do not overwrite each other. When a task gives `compressed_dir`, `decompressed_dir`, or `csv_dir`, the input file names in `data_path_list` must be distinct, because the files of all inputs are placed in the same directory.
 
 The short method names are `asz`, `sz3`, `qoz`, `zfp`, and `sperr`. A named method object can set ASZ parameters or read/write a plan:
 
