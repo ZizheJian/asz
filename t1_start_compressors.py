@@ -105,8 +105,8 @@ def prepare_methods(method_list,task_id):
     return methods
 
 required_task_keys=("data_path_list","data_shape","rel_eb_list","method_list")
-optional_task_keys=("cleanup_after_each_test","comparison_baseline","summary_csv","output_directory")
-path_task_keys=("data_path_list","summary_csv","output_directory")
+optional_task_keys=("cleanup_after_each_test","comparison_baseline","summary_csv","output_directory","csv_dir")
+path_task_keys=("data_path_list","summary_csv","output_directory","csv_dir")
 
 # 读取config，检查参数，相对路径接在项目根目录后面。返回ExperimentConfig：slurm是作业资源，没写时为None；tasks是task列表，没写时为空列表；install_dir是安装目录的绝对路径，没写时为项目根目录下的install
 def load_config(config_path):
@@ -135,7 +135,7 @@ def load_config(config_path):
             raise ValueError(f"task {task_id}的comparison_baseline不在method_list中")
         if (comparison_baseline is None)!=(task.get("summary_csv") is None):
             raise ValueError(f"task {task_id}必须同时提供comparison_baseline和summary_csv")
-        for key in ("summary_csv","output_directory"):
+        for key in ("summary_csv","output_directory","csv_dir"):
             if task.get(key) is not None and not isinstance(task[key],str):
                 raise ValueError(f"task {task_id}的{key}必须是字符串")
         if len(data_path_list)>1:
@@ -144,7 +144,7 @@ def load_config(config_path):
                     raise ValueError(f"task {task_id}有多个数据文件，method {method['name']}的write_plan必须包含{{stem}}或{{name}}")
         # 数据路径只规范化、不解析符号链接，它会写进汇总CSV的DATA_PATH列
         prepared_task={**task,"data_path_list":[Path(os.path.abspath(path)) for path in data_path_list],"rel_eb_list":[float(value) for value in rel_eb_list],"method_list":methods}
-        for key in ("summary_csv","output_directory"):
+        for key in ("summary_csv","output_directory","csv_dir"):
             if prepared_task.get(key) is not None:
                 prepared_task[key]=Path(prepared_task[key]).resolve()
         prepared.append(prepared_task)
@@ -551,7 +551,10 @@ def report_result(method_name,task,rel_eb,result,write_csv):
         audit_text=f",max_error={result['max_error']},absolute_eb={result['absolute_eb']},compressed_bytes={result['compressed_bytes']}"
     print(f"result method={method_name},rel_eb={rel_eb:g},cr={result['cr']},br={result['br']},psnr={result['psnr']}{audit_text}{time_text}",flush=True)
     if write_csv:
-        csv_path=codec_output_path(task,".csv")
+        # 每个输入文件的结果写到<csv_dir>/<数据文件名>.csv，没写csv_dir时写在原始数据旁边
+        csv_directory=task.get("csv_dir") or data_path.parent
+        os.makedirs(csv_directory,exist_ok=True)
+        csv_path=csv_directory/f"{data_path.name}.csv"
         write_csv_item(csv_path,{"REL_EB":rel_eb},method_name.upper()+"_BR",result["br"])
         write_csv_item(csv_path,{"REL_EB":rel_eb},method_name.upper()+"_PSNR",result["psnr"])
 
