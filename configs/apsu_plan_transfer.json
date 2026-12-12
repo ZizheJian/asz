@@ -26,7 +26,8 @@
       "cleanup_after_each_test": true,
       "comparison_baseline": "asz_apsu004_plan_source",
       "summary_csv": "results/apsu004_plan_source.csv",
-      "output_directory": "/anvil/scratch/x-zjian1/asz-apsu-plan-transfer/apsu004"
+      "compressed_dir": "/anvil/scratch/x-zjian1/asz-apsu-plan-transfer/apsu004",
+      "decompressed_dir": "/anvil/scratch/x-zjian1/asz-apsu-plan-transfer/apsu004"
     },
     {
       "data_path_list": [
@@ -54,7 +55,8 @@
       "cleanup_after_each_test": true,
       "comparison_baseline": "asz_apsu004_plan",
       "summary_csv": "results/apsu006_apsu004_plan.csv",
-      "output_directory": "/anvil/scratch/x-zjian1/asz-apsu-plan-transfer/apsu006"
+      "compressed_dir": "/anvil/scratch/x-zjian1/asz-apsu-plan-transfer/apsu006",
+      "decompressed_dir": "/anvil/scratch/x-zjian1/asz-apsu-plan-transfer/apsu006"
     }
   ]
 }

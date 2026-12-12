@@ -24,8 +24,11 @@ Optional task fields are:
 - `cleanup_after_each_test`: delete the compressed stream and reconstruction after recording metrics.
 - `comparison_baseline`: method name used to calculate `CR_DROP_PERCENT`.
 - `summary_csv`: project-relative or absolute summary path. It must appear together with `comparison_baseline`.
-- `output_directory`: project-relative or absolute directory for the temporary compressed streams and reconstructions, which are otherwise written next to the input. Use it when several jobs process the same input at the same time, so that their temporary files do not overwrite each other.
+- `compressed_dir`: project-relative or absolute directory for the compressed streams, each named `<input file name>.<method name>`. The default is the directory of the input.
+- `decompressed_dir`: project-relative or absolute directory for the reconstructions, each named `<input file name>.<method name>.bin`. The default is the directory of the input.
 - `csv_dir`: project-relative or absolute directory for the per-input CSV files, each named `<input file name>.csv`. The default is the directory of the input.
+
+When several jobs process the same input at the same time, give each job its own `compressed_dir` and `decompressed_dir`, so that their files do not overwrite each other. When a task gives `compressed_dir`, `decompressed_dir`, or `csv_dir`, the input file names in `data_path_list` must be distinct, because the files of all inputs are placed in the same directory.
 
 The short method names are `asz`, `sz3`, `qoz`, `zfp`, and `sperr`. A named method object can set ASZ parameters or read/write a plan:
 

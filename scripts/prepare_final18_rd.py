@@ -14,7 +14,7 @@ groups={"small":range(0,9),"medium":range(9,14),"nyx":range(14,16),"apsu004":ran
 
 def task(dataset,output_directory,rel_eb_list=None,summary_csv=None,method_list=methods,comparison_baseline="asz"):
     result_path=dataset["results"]["asz"] if summary_csv is None else summary_csv
-    return {"data_path_list":[dataset["data_path"]],"data_shape":dataset["shape"],"rel_eb_list":dataset["rel_eb_list"] if rel_eb_list is None else rel_eb_list,"method_list":method_list,"cleanup_after_each_test":True,"comparison_baseline":comparison_baseline,"summary_csv":f"results/{result_path}","output_directory":output_directory}
+    return {"data_path_list":[dataset["data_path"]],"data_shape":dataset["shape"],"rel_eb_list":dataset["rel_eb_list"] if rel_eb_list is None else rel_eb_list,"method_list":method_list,"cleanup_after_each_test":True,"comparison_baseline":comparison_baseline,"summary_csv":f"results/{result_path}","compressed_dir":output_directory,"decompressed_dir":output_directory}
 
 
 def write_json(path,value):

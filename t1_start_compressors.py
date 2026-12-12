@@ -1,4 +1,4 @@
-import argparse,array,csv,hashlib,json,math,os,re
+import argparse,array,csv,json,math,os,re
 from pathlib import Path
 
 import numpy as np
@@ -105,8 +105,11 @@ def prepare_methods(method_list,task_id):
     return methods
 
 required_task_keys=("data_path_list","data_shape","rel_eb_list","method_list")
-optional_task_keys=("cleanup_after_each_test","comparison_baseline","summary_csv","output_directory","csv_dir")
-path_task_keys=("data_path_list","summary_csv","output_directory","csv_dir")
+# compressed_dir和decompressed_dir：存放压缩文件和解压文件的文件夹，没写时都是数据文件所在的文件夹。
+#   每个输入、每个方法的压缩文件是<compressed_dir>/<数据文件名>.<方法名>，解压文件是<decompressed_dir>/<数据文件名>.<方法名>.bin。
+#   同时处理同一个数据文件的几个作业各用一个文件夹，文件才不会互相覆盖
+optional_task_keys=("cleanup_after_each_test","comparison_baseline","summary_csv","compressed_dir","decompressed_dir","csv_dir")
+path_task_keys=("data_path_list","summary_csv","compressed_dir","decompressed_dir","csv_dir")
 
 # 读取config，检查参数，相对路径接在项目根目录后面。返回ExperimentConfig：slurm是作业资源，没写时为None；tasks是task列表，没写时为空列表；install_dir是安装目录的绝对路径，没写时为项目根目录下的install
 def load_config(config_path):
@@ -130,21 +133,28 @@ def load_config(config_path):
         if "cleanup_after_each_test" in task and not isinstance(task["cleanup_after_each_test"],bool):
             raise ValueError(f"task {task_id}的cleanup_after_each_test必须是布尔值")
         method_names={method["name"] for method in methods}
+        # 方法名是压缩文件和解压文件名的一部分
+        if any("/" in name for name in method_names):
+            raise ValueError(f"task {task_id}的method name不能包含/")
         comparison_baseline=task.get("comparison_baseline")
         if comparison_baseline is not None and comparison_baseline not in method_names:
             raise ValueError(f"task {task_id}的comparison_baseline不在method_list中")
         if (comparison_baseline is None)!=(task.get("summary_csv") is None):
             raise ValueError(f"task {task_id}必须同时提供comparison_baseline和summary_csv")
-        for key in ("summary_csv","output_directory","csv_dir"):
+        for key in ("summary_csv","compressed_dir","decompressed_dir","csv_dir"):
             if task.get(key) is not None and not isinstance(task[key],str):
                 raise ValueError(f"task {task_id}的{key}必须是字符串")
+        # 写了这几个文件夹时，各输入的文件都放在同一个文件夹里，按数据文件名区分，所以数据文件名不能重复
+        if any(task.get(key) is not None for key in ("compressed_dir","decompressed_dir","csv_dir")):
+            if len({Path(path).name for path in data_path_list})!=len(data_path_list):
+                raise ValueError(f"task {task_id}写了compressed_dir、decompressed_dir或csv_dir，data_path_list里的数据文件名不能重复")
         if len(data_path_list)>1:
             for method in methods:
                 if "write_plan" in method and "{stem}" not in method["write_plan"] and "{name}" not in method["write_plan"]:
                     raise ValueError(f"task {task_id}有多个数据文件，method {method['name']}的write_plan必须包含{{stem}}或{{name}}")
         # 数据路径只规范化、不解析符号链接，它会写进汇总CSV的DATA_PATH列
         prepared_task={**task,"data_path_list":[Path(os.path.abspath(path)) for path in data_path_list],"rel_eb_list":[float(value) for value in rel_eb_list],"method_list":methods}
-        for key in ("summary_csv","output_directory","csv_dir"):
+        for key in ("summary_csv","compressed_dir","decompressed_dir","csv_dir"):
             if prepared_task.get(key) is not None:
                 prepared_task[key]=Path(prepared_task[key]).resolve()
         prepared.append(prepared_task)
@@ -377,19 +387,17 @@ def calculate_float32_range(path):
         raise ValueError(f"数据范围无效：{path}")
     return maximum-minimum
 
-def codec_output_path(task,suffix):
+# 一次测试的压缩文件和解压文件，见optional_task_keys上面的说明
+def codec_output_paths(task,method_name):
     data_path=task["data_path"]
-    output_directory=task.get("output_directory")
-    if output_directory is None:
-        return Path(str(data_path)+suffix)
-    prefix=hashlib.sha256(str(data_path).encode("utf-8")).hexdigest()[:12]
-    return output_directory/f"{prefix}_{data_path.name}{suffix}"
+    compressed_dir=task.get("compressed_dir") or data_path.parent
+    decompressed_dir=task.get("decompressed_dir") or data_path.parent
+    return compressed_dir/f"{data_path.name}.{method_name}",decompressed_dir/f"{data_path.name}.{method_name}.bin"
 
 def run_asz(task,rel_eb,predictors,method,asz_bin_directory,plan_predictor_family=None):
     shape=task["data_shape"]
     data_path=task["data_path"]
-    compressed_path=codec_output_path(task,".asz")
-    reconstructed_path=codec_output_path(task,".bin")
+    compressed_path,reconstructed_path=codec_output_paths(task,method["name"])
     common=["-f","-i",data_path,"-3",*shape,"-M","REL",f"{rel_eb:.17g}"]
     option_names={"pivot_eb_ratio":"--pivot-eb-ratio","eb_ratio":"--eb-ratio","slope_ratio":"--slope-ratio","block_pivot_ratio":"--block-pivot-ratio","max_layer_num":"--max-layer-num","full_predictor_search_layer_num":"--full-predictor-search-layer-num","generate_config_sample_stride":"--generate-config-sample-stride","h1_block_sampling_num":"--h1-block-sampling-num","stat_eb_ratio":"--stat-eb-ratio","predictor_family_suffix_layers":"--predictor-family-suffix-layers","predictor_family_sample_blocks":"--predictor-family-sample-blocks","predictor_family_sample_point_limit":"--predictor-family-sample-point-limit","predictor_family_sample_fraction_limit":"--predictor-family-sample-fraction-limit","predictor_family_coarse_probe_block_pivot_ratio":"--predictor-family-coarse-probe-block-pivot-ratio","predictor_family_fine_probe_block_pivot_ratio":"--predictor-family-fine-probe-block-pivot-ratio","predictor_family_fine_eb_threshold":"--predictor-family-fine-eb-threshold","default_slope_invalid_ratio_threshold":"--default-slope-invalid-ratio-threshold","default_slope_fallback":"--default-slope-fallback","default_slope_eb_span":"--default-slope-eb-span","t_precision":"--t-precision","t_min":"--t-min","t_max":"--t-max"}
     method_options=dict(method)
@@ -447,11 +455,10 @@ def run_asz(task,rel_eb,predictors,method,asz_bin_directory,plan_predictor_famil
     result["preprocessing_time"]=sum(result.get(key,0.0) for key in preprocessing_keys)
     return result,parse_predictors(compression_output),actual_predictor_family
 
-def run_sz_variant(compressor,task,rel_eb):
+def run_sz_variant(compressor,task,method_name,rel_eb):
     data_path=task["data_path"]
     shape=task["data_shape"]
-    compressed_path=codec_output_path(task,f".{compressor}")
-    reconstructed_path=codec_output_path(task,f".{compressor}.bin")
+    compressed_path,reconstructed_path=codec_output_paths(task,method_name)
     executable=project_root/f"install/{compressor}_install/bin"/("sz3" if compressor=="sz3" else "qoz")
     command=[executable,"-f","-i",data_path,"-z",compressed_path,"-o",reconstructed_path,"-3",shape[2],shape[1],shape[0],"-M","REL",f"{rel_eb:.17g}","-a"]
     if compressor=="qoz":
@@ -473,11 +480,10 @@ def run_sz_variant(compressor,task,rel_eb):
         raise RuntimeError(f"{compressor}报告的PSNR与独立计算不一致：reported={reported['psnr']},actual={metrics['psnr']}")
     return {"cr":cr,"br":32/cr,"psnr":metrics["psnr"],"max_error":metrics["max_error"],"absolute_eb":absolute_eb,"compressed_bytes":compressed_size,"compression_time":reported["compression_time"],"decompression_time":reported["decompression_time"]}
 
-def run_zfp(task,rel_eb,value_range):
+def run_zfp(task,method_name,rel_eb,value_range):
     data_path=task["data_path"]
     shape=task["data_shape"]
-    compressed_path=codec_output_path(task,".zfp")
-    decompressed_path=codec_output_path(task,".zfp.bin")
+    compressed_path,decompressed_path=codec_output_paths(task,method_name)
     absolute_eb=rel_eb*value_range
     executable=project_root/"install/zfp_install/bin/zfp"
     dimensions=["-3",shape[2],shape[1],shape[0]]
@@ -496,25 +502,16 @@ def run_zfp(task,rel_eb,value_range):
         raise RuntimeError(f"zfp违反误差界：max_error={metrics['max_error']},absolute_eb={absolute_eb}")
     return {"cr":cr,"br":32/cr,"psnr":metrics["psnr"],"max_error":metrics["max_error"],"absolute_eb":absolute_eb,"compressed_bytes":compressed_size,"compression_time":compression_time,"decompression_time":decompression_time}
 
-def cleanup_test_outputs(task,compressor):
-    suffixes={
-        "asz":(".asz",".bin"),
-        "sz3":(".sz3",".sz3.bin"),
-        "qoz":(".qoz",".qoz.bin"),
-        "zfp":(".zfp",".zfp.bin"),
-        "sperr":(".sperr",".sperr.bin"),
-    }
-    for suffix in suffixes[compressor]:
-        output_path=codec_output_path(task,suffix)
+def cleanup_test_outputs(task,method_name):
+    for output_path in codec_output_paths(task,method_name):
         if output_path.is_file():
             output_path.unlink()
             print(f"删除运行产物：{output_path}",flush=True)
 
-def run_sperr(task,rel_eb,value_range):
+def run_sperr(task,method_name,rel_eb,value_range):
     data_path=task["data_path"]
     shape=task["data_shape"]
-    compressed_path=codec_output_path(task,".sperr")
-    decompressed_path=codec_output_path(task,".sperr.bin")
+    compressed_path,decompressed_path=codec_output_paths(task,method_name)
     absolute_eb=rel_eb*value_range
     executable=project_root/"install/sperr_install/bin/sperr3d"
     dimensions=["--dims",shape[2],shape[1],shape[0]]
@@ -574,8 +571,9 @@ def prepare_runtime_methods(methods,data_path):
 def run_task(task,data_path,write_csv,asz_bin_directory):
     validate_data_file(data_path,task["data_shape"])
     data_task={**task,"data_path":data_path}
-    if data_task.get("output_directory") is not None:
-        data_task["output_directory"].mkdir(parents=True,exist_ok=True)
+    for key in ("compressed_dir","decompressed_dir"):
+        if data_task.get(key) is not None:
+            data_task[key].mkdir(parents=True,exist_ok=True)
     runtime_methods=prepare_runtime_methods(task["method_list"],data_path)
     value_range=None
     if any(method["compressor"] in ("zfp","sperr") for method in runtime_methods):
@@ -597,16 +595,16 @@ def run_task(task,data_path,write_csv,asz_bin_directory):
                     if "write_plan" in method:
                         method["written_plans"][rel_eb]=(actual_predictors,actual_predictor_family)
                 elif compressor in ("sz3","qoz"):
-                    result=run_sz_variant(compressor,data_task,rel_eb)
+                    result=run_sz_variant(compressor,data_task,method_name,rel_eb)
                 elif compressor=="zfp":
-                    result=run_zfp(data_task,rel_eb,value_range)
+                    result=run_zfp(data_task,method_name,rel_eb,value_range)
                 else:
-                    result=run_sperr(data_task,rel_eb,value_range)
+                    result=run_sperr(data_task,method_name,rel_eb,value_range)
                 report_result(method_name,data_task,rel_eb,result,write_csv)
                 records.append({"data_path":str(data_path),"rel_eb":rel_eb,"method":method_name,**result})
             finally:
                 if task.get("cleanup_after_each_test",False):
-                    cleanup_test_outputs(data_task,compressor)
+                    cleanup_test_outputs(data_task,method_name)
     for method in runtime_methods:
         if "write_plan" in method:
             write_plan(method["write_plan"],method["written_plans"])
